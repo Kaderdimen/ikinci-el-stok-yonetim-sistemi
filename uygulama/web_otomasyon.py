@@ -90,13 +90,13 @@ LOGIN_HTML = r"""
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <title>Giriş Yap — Örnek Spot & İkinci El</title>
+  <title>Giriş Yap — FURKAN MOBİLYA & İkinci El</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-900 min-h-screen flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
     <div class="bg-slate-950 p-6 text-center border-b border-slate-800">
-      <h1 class="text-2xl font-bold text-white tracking-wide">ÖRNEK SPOT</h1>
+      <h1 class="text-2xl font-bold text-white tracking-wide">FURKAN MOBİLYA</h1>
       <p class="text-slate-400 text-sm mt-1">İkinci El Alım-Satım & Stok Yönetim Sistemi</p>
       <p class="text-[11px] text-emerald-400 mt-2">Personel ve Yönetici Giriş Paneli</p>
     </div>
@@ -190,7 +190,7 @@ DASHBOARD_HTML = r"""
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <title>Örnek Spot — Yönetim Paneli</title>
+  <title>FURKAN MOBİLYA — Yönetim Paneli</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-100 text-slate-800 flex min-h-screen">
@@ -198,7 +198,7 @@ DASHBOARD_HTML = r"""
   <aside class="w-64 bg-slate-950 text-slate-300 flex flex-col justify-between fixed h-full">
     <div>
       <div class="p-6 border-b border-slate-800">
-        <h1 class="text-lg font-extrabold text-white tracking-wide">ÖRNEK SPOT</h1>
+        <h1 class="text-lg font-extrabold text-white tracking-wide">FURKAN MOBİLYA</h1>
         <p class="text-xs text-slate-400 mt-0.5">Stok & Alım-Satım Otomasyonu</p>
       </div>
       <nav class="p-3 space-y-1 text-sm font-semibold">
@@ -561,7 +561,7 @@ DASHBOARD_HTML = r"""
   <div id="receiptModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50">
     <div class="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
       <div class="text-center border-b border-dashed pb-4 mb-4">
-        <h3 class="text-xl font-extrabold">ÖRNEK SPOT</h3>
+        <h3 class="text-xl font-extrabold">FURKAN MOBİLYA</h3>
         <p class="text-xs text-slate-500">Satış Makbuzu</p>
       </div>
       <div class="space-y-2 text-sm mb-6">
