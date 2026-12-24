@@ -1,6 +1,6 @@
 import os
 import re
-import sqlite3
+import pymssql
 import hashlib
 from functools import wraps
 from flask import Flask, request, redirect, url_for, session, render_template_string, flash
@@ -8,13 +8,15 @@ from flask import Flask, request, redirect, url_for, session, render_template_st
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "degistir_bunu_env_ile_2026_x9k2")
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "ikinci_el.db")
-
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
+    return pymssql.connect(
+        server=os.environ.get("DB_SERVER", "IkinciElDB.mssql.somee.com"),
+        user=os.environ.get("DB_USER", "kader_SQLLogin_1"),
+        password=os.environ.get("DB_PASSWORD"),
+        database=os.environ.get("DB_NAME", "IkinciElDB"),
+        charset="UTF-8",
+        autocommit=False
+    )
 
 def hash_pw(pw: str) -> str:
     return hashlib.sha256(pw.encode("utf-8")).hexdigest()
@@ -51,140 +53,12 @@ def validate_address(raw_addr: str):
         return False, "Adres sadece rakam veya sembollerden oluşamaz."
     return True, addr
 
-def init_db():
-    with get_conn() as conn:
-        cur = conn.cursor()
-        cur.executescript("""
-            CREATE TABLE IF NOT EXISTS Kullanici (
-                kullanici_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                kullanici_adi TEXT NOT NULL UNIQUE,
-                ad_soyad TEXT NOT NULL,
-                rol TEXT NOT NULL CHECK (rol IN ('Sahip', 'Personel')),
-                eposta TEXT UNIQUE,
-                parola_hash TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS Kategori (
-                kategori_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                kategori_adi TEXT NOT NULL UNIQUE
-            );
-
-            CREATE TABLE IF NOT EXISTS Musteri (
-                musteri_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ad_soyad TEXT NOT NULL,
-                telefon TEXT NOT NULL,
-                adres TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS Urun (
-                urun_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                kategori_id INTEGER NOT NULL,
-                marka TEXT,
-                model TEXT,
-                seri_no TEXT,
-                durum TEXT,
-                stok_durumu TEXT NOT NULL DEFAULT 'Stokta',
-                FOREIGN KEY (kategori_id) REFERENCES Kategori(kategori_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS Alim (
-                alim_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                urun_id INTEGER NOT NULL,
-                satici_musteri_id INTEGER NOT NULL,
-                kaydeden_kullanici_id INTEGER NOT NULL,
-                alis_fiyati REAL NOT NULL,
-                alis_tarihi TEXT NOT NULL,
-                notlar TEXT,
-                FOREIGN KEY (urun_id) REFERENCES Urun(urun_id),
-                FOREIGN KEY (satici_musteri_id) REFERENCES Musteri(musteri_id),
-                FOREIGN KEY (kaydeden_kullanici_id) REFERENCES Kullanici(kullanici_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS Satis (
-                satis_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                urun_id INTEGER NOT NULL,
-                alici_musteri_id INTEGER NOT NULL,
-                kaydeden_kullanici_id INTEGER NOT NULL,
-                satis_fiyati REAL NOT NULL,
-                satis_tarihi TEXT NOT NULL,
-                odeme_sekli TEXT NOT NULL,
-                FOREIGN KEY (urun_id) REFERENCES Urun(urun_id),
-                FOREIGN KEY (alici_musteri_id) REFERENCES Musteri(musteri_id),
-                FOREIGN KEY (kaydeden_kullanici_id) REFERENCES Kullanici(kullanici_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS KasaHareketi (
-                hareket_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tarih TEXT NOT NULL,
-                tutar REAL NOT NULL,
-                yon TEXT NOT NULL CHECK (yon IN ('Giriş', 'Çıkış')),
-                alim_id INTEGER,
-                satis_id INTEGER,
-                FOREIGN KEY (alim_id) REFERENCES Alim(alim_id),
-                FOREIGN KEY (satis_id) REFERENCES Satis(satis_id)
-            );
-        """)
-
-        # İlk kurulumda örnek verileri ekle
-        cur.execute("SELECT COUNT(*) FROM Kullanici")
-        if cur.fetchone()[0] == 0:
-            cur.execute(
-                "INSERT INTO Kullanici (kullanici_adi, ad_soyad, rol, eposta, parola_hash) VALUES (?, ?, ?, ?, ?)",
-                ("sahip", "Sistem Yöneticisi", "Sahip", "yonetici@ornekspot.com", hash_pw("Ornek123!"))
-            )
-            cur.execute(
-                "INSERT INTO Kullanici (kullanici_adi, ad_soyad, rol, eposta, parola_hash) VALUES (?, ?, ?, ?, ?)",
-                ("personel1", "Örnek Personel", "Personel", "personel@ornekspot.com", hash_pw("Personel123!"))
-            )
-
-        cur.execute("SELECT COUNT(*) FROM Kategori")
-        if cur.fetchone()[0] == 0:
-            cur.executemany("INSERT INTO Kategori (kategori_adi) VALUES (?)", [
-                ("Cep Telefonu",), ("Bilgisayar",), ("Beyaz Eşya",), ("Televizyon",), ("Mobilya",)
-            ])
-
-        cur.execute("SELECT COUNT(*) FROM Musteri")
-        if cur.fetchone()[0] == 0:
-            cur.executemany("INSERT INTO Musteri (ad_soyad, telefon, adres) VALUES (?, ?, ?)", [
-                ("Ahmet Yılmaz", "05551112233", "Edremit, Van"),
-                ("Ayşe Kaya", "05552223344", "İpekyolu, Van"),
-                ("Mehmet Demir", "05553334455", "Tuşba, Van"),
-                ("Elif Yıldız", "05554445566", "Çankaya, Ankara")
-            ])
-
-        cur.execute("SELECT COUNT(*) FROM Urun")
-        if cur.fetchone()[0] == 0:
-            # Örnek stoktaki ürünler
-            cur.execute("INSERT INTO Urun (kategori_id, marka, model, seri_no, durum, stok_durumu) VALUES (1, 'Apple', 'iPhone 13 128GB', 'SN1001', 'Çok İyi', 'Stokta')")
-            u1 = cur.lastrowid
-            cur.execute("INSERT INTO Alim (urun_id, satici_musteri_id, kaydeden_kullanici_id, alis_fiyati, alis_tarihi, notlar) VALUES (?, 1, 1, 22000, date('now', '-5 days'), 'Kutulu')", (u1,))
-            a1 = cur.lastrowid
-            cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, alim_id) VALUES (date('now', '-5 days'), 22000, 'Çıkış', ?)", (a1,))
-
-            cur.execute("INSERT INTO Urun (kategori_id, marka, model, seri_no, durum, stok_durumu) VALUES (2, 'Lenovo', 'ThinkPad E15', 'SN2002', 'İyi', 'Stokta')")
-            u2 = cur.lastrowid
-            cur.execute("INSERT INTO Alim (urun_id, satici_musteri_id, kaydeden_kullanici_id, alis_fiyati, alis_tarihi, notlar) VALUES (?, 2, 1, 14500, date('now', '-3 days'), 'Şarj aleti var')", (u2,))
-            a2 = cur.lastrowid
-            cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, alim_id) VALUES (date('now', '-3 days'), 14500, 'Çıkış', ?)", (a2,))
-
-            # Örnek satılmış ürün
-            cur.execute("INSERT INTO Urun (kategori_id, marka, model, seri_no, durum, stok_durumu) VALUES (3, 'Arçelik', 'Çamaşır Makinesi 9kg', 'SN3003', 'İyi', 'Satıldı')")
-            u3 = cur.lastrowid
-            cur.execute("INSERT INTO Alim (urun_id, satici_musteri_id, kaydeden_kullanici_id, alis_fiyati, alis_tarihi, notlar) VALUES (?, 3, 1, 8000, date('now', '-10 days'), 'Sorunsuz')", (u3,))
-            a3 = cur.lastrowid
-            cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, alim_id) VALUES (date('now', '-10 days'), 8000, 'Çıkış', ?)", (a3,))
-            cur.execute("INSERT INTO Satis (urun_id, alici_musteri_id, kaydeden_kullanici_id, satis_fiyati, satis_tarihi, odeme_sekli) VALUES (?, 4, 1, 11500, date('now', '-2 days'), 'Havale')", (u3,))
-            s3 = cur.lastrowid
-            cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, satis_id) VALUES (date('now', '-2 days'), 11500, 'Giriş', ?)", (s3,))
-
-        conn.commit()
-
 def unique_username(cur, eposta: str) -> str:
     base = eposta.split("@")[0][:40]
     candidate = base
     i = 1
     while True:
-        cur.execute("SELECT 1 FROM Kullanici WHERE LOWER(kullanici_adi) = ?", (candidate.lower(),))
+        cur.execute("SELECT 1 FROM Kullanici WHERE LOWER(kullanici_adi) = %s", (candidate.lower(),))
         if not cur.fetchone():
             return candidate
         i += 1
@@ -343,7 +217,7 @@ DASHBOARD_HTML = r"""
     </div>
 
     <div class="p-4 m-3 bg-slate-900 rounded-xl border border-slate-800 text-xs">
-      <div class="text-emerald-400 font-bold">● Veritabanı Aktif</div>
+      <div class="text-emerald-400 font-bold">● Veritabanı Aktif (MSSQL)</div>
       <div class="mt-2 pt-2 border-t border-slate-800 text-slate-200 font-semibold">{{ user_name }} ({{ user_role }})</div>
       <div class="text-slate-400 truncate">{{ user_email }}</div>
       <a href="/logout" class="mt-3 block text-center bg-red-500/10 hover:bg-red-500/20 text-red-400 font-bold py-1.5 rounded-lg border border-red-500/30">Çıkış Yap</a>
@@ -728,7 +602,7 @@ def login():
         sifre = request.form.get("sifre", "")
         with get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT kullanici_id, ad_soyad, rol, eposta, parola_hash FROM Kullanici WHERE LOWER(eposta) = ?", (eposta,))
+            cur.execute("SELECT kullanici_id, ad_soyad, rol, eposta, parola_hash FROM Kullanici WHERE LOWER(eposta) = %s", (eposta,))
             row = cur.fetchone()
             if not row or not row[4] or row[4].strip() != hash_pw(sifre):
                 flash("E-posta veya şifre hatalı.", "error")
@@ -753,13 +627,13 @@ def register():
     try:
         with get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT 1 FROM Kullanici WHERE LOWER(eposta) = ?", (eposta,))
+            cur.execute("SELECT 1 FROM Kullanici WHERE LOWER(eposta) = %s", (eposta,))
             if cur.fetchone():
                 flash("Bu e-posta adresi zaten kayıtlı.", "error")
                 return redirect(url_for("login"))
             k_adi = unique_username(cur, eposta)
             cur.execute(
-                "INSERT INTO Kullanici (kullanici_adi, ad_soyad, rol, eposta, parola_hash) VALUES (?, ?, 'Personel', ?, ?)",
+                "INSERT INTO Kullanici (kullanici_adi, ad_soyad, rol, eposta, parola_hash) VALUES (%s, %s, 'Personel', %s, %s)",
                 (k_adi, ad, eposta, hash_pw(sifre))
             )
             conn.commit()
@@ -800,10 +674,10 @@ def index():
             kpi["stok_maliyet"] = float(cur.fetchone()[0])
 
             cur.execute("""
-                SELECT s.satis_id, TRIM(COALESCE(u.marka,'') || ' ' || COALESCE(u.model,'')),
+                SELECT s.satis_id, LTRIM(RTRIM(CONCAT(COALESCE(u.marka,''), ' ', COALESCE(u.model,'')))),
                        ms.ad_soyad, ma.ad_soyad, s.odeme_sekli,
                        a.alis_fiyati, s.satis_fiyati, (s.satis_fiyati - a.alis_fiyati),
-                       s.satis_tarihi
+                       CONVERT(VARCHAR(10), s.satis_tarihi, 120)
                 FROM Satis s
                 JOIN Urun u ON u.urun_id = s.urun_id
                 JOIN Alim a ON a.urun_id = u.urun_id
@@ -814,34 +688,36 @@ def index():
             for r in cur.fetchall():
                 k = float(r[7])
                 kpi["net_kar"] += k
-                kar_list.append({"satis_id": r[0], "urun": r[1], "satici": r[2], "alici": r[3], "odeme": r[4], "alis": float(r[5]), "satis": float(r[6]), "kar": k, "tarih": r[8]})
+                kar_list.append({"satis_id": r[0], "urun": r[1], "satici": r[2], "alici": r[3], "odeme": r[4], "alis": float(r[5]), "satis": float(r[6]), "kar": k, "tarih": str(r[8])})
 
             cur.execute("""
-                SELECT substr(tarih, 1, 7) AS ay,
+                SELECT CONVERT(VARCHAR(7), tarih, 120) AS ay,
                        SUM(CASE WHEN yon = 'Giriş' THEN tutar ELSE 0 END),
                        SUM(CASE WHEN yon = 'Çıkış' THEN tutar ELSE 0 END)
-                FROM KasaHareketi GROUP BY substr(tarih, 1, 7) ORDER BY ay DESC
+                FROM KasaHareketi
+                GROUP BY CONVERT(VARCHAR(7), tarih, 120)
+                ORDER BY ay DESC
             """)
-            aylik_ozet = [{"ay": r[0], "giris": float(r[1]), "cikis": float(r[2])} for r in cur.fetchall()]
+            aylik_ozet = [{"ay": str(r[0]), "giris": float(r[1]), "cikis": float(r[2])} for r in cur.fetchall()]
 
             cur.execute("""
-                SELECT m.ad_soyad, COUNT(a.alim_id), SUM(a.alis_fiyati)
+                SELECT TOP 5 m.ad_soyad, COUNT(a.alim_id), SUM(a.alis_fiyati)
                 FROM Alim a JOIN Musteri m ON m.musteri_id = a.satici_musteri_id
-                GROUP BY m.ad_soyad ORDER BY COUNT(a.alim_id) DESC LIMIT 5
+                GROUP BY m.ad_soyad ORDER BY COUNT(a.alim_id) DESC
             """)
             top_saticilar = [{"ad": r[0], "adet": r[1], "toplam": float(r[2])} for r in cur.fetchall()]
 
             cur.execute("""
-                SELECT m.ad_soyad, COUNT(s.satis_id), SUM(s.satis_fiyati)
+                SELECT TOP 5 m.ad_soyad, COUNT(s.satis_id), SUM(s.satis_fiyati)
                 FROM Satis s JOIN Musteri m ON m.musteri_id = s.alici_musteri_id
-                GROUP BY m.ad_soyad ORDER BY COUNT(s.satis_id) DESC LIMIT 5
+                GROUP BY m.ad_soyad ORDER BY COUNT(s.satis_id) DESC
             """)
             top_alicilar = [{"ad": r[0], "adet": r[1], "toplam": float(r[2])} for r in cur.fetchall()]
 
-            cur.execute("SELECT hareket_id, tarih, yon, tutar, alim_id, satis_id FROM KasaHareketi ORDER BY hareket_id DESC LIMIT 30")
+            cur.execute("SELECT TOP 30 hareket_id, CONVERT(VARCHAR(10), tarih, 120), yon, tutar, alim_id, satis_id FROM KasaHareketi ORDER BY hareket_id DESC")
             for r in cur.fetchall():
                 ref = f"Alım #{r[4]}" if r[4] else (f"Satış #{r[5]}" if r[5] else "Genel")
-                kasa_list.append({"id": r[0], "tarih": r[1], "yon": r[2], "tutar": float(r[3]), "ref": ref})
+                kasa_list.append({"id": r[0], "tarih": str(r[1]), "yon": r[2], "tutar": float(r[3]), "ref": ref})
 
             cur.execute("SELECT kullanici_id, ad_soyad, COALESCE(eposta,'-'), rol FROM Kullanici ORDER BY kullanici_id")
             kullanicilar = [{"id": r[0], "ad": r[1], "eposta": r[2], "rol": r[3]} for r in cur.fetchall()]
@@ -878,16 +754,16 @@ def alim_ekle():
     try:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO Urun (kategori_id, marka, model, seri_no, durum, stok_durumu) VALUES (?, ?, ?, ?, ?, 'Stokta')",
+            "INSERT INTO Urun (kategori_id, marka, model, seri_no, durum, stok_durumu) VALUES (%s, %s, %s, %s, %s, 'Stokta'); SELECT SCOPE_IDENTITY();",
             (int(request.form["kategori_id"]), request.form.get("marka", "").strip() or None, request.form.get("model", "").strip() or None, request.form.get("seri_no", "").strip() or None, request.form.get("durum", "İyi"))
         )
-        urun_id = cur.lastrowid
+        urun_id = int(cur.fetchone()[0])
         cur.execute(
-            "INSERT INTO Alim (urun_id, satici_musteri_id, kaydeden_kullanici_id, alis_fiyati, alis_tarihi, notlar) VALUES (?, ?, ?, ?, date('now'), ?)",
+            "INSERT INTO Alim (urun_id, satici_musteri_id, kaydeden_kullanici_id, alis_fiyati, alis_tarihi, notlar) VALUES (%s, %s, %s, %s, CAST(GETDATE() AS DATE), %s); SELECT SCOPE_IDENTITY();",
             (urun_id, int(request.form["satici_id"]), session["user_id"], fiyat, request.form.get("notlar", "").strip() or None)
         )
-        alim_id = cur.lastrowid
-        cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, alim_id) VALUES (date('now'), ?, 'Çıkış', ?)", (fiyat, alim_id))
+        alim_id = int(cur.fetchone()[0])
+        cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, alim_id) VALUES (CAST(GETDATE() AS DATE), %s, 'Çıkış', %s)", (fiyat, alim_id))
         conn.commit()
         flash(f"Ürün (#{urun_id}) stoğa eklendi.", "success")
     except Exception as ex:
@@ -902,7 +778,7 @@ def alim_ekle():
 def urun_guncelle(urun_id):
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("UPDATE Urun SET marka=?, model=?, durum=? WHERE urun_id=?",
+        cur.execute("UPDATE Urun SET marka=%s, model=%s, durum=%s WHERE urun_id=%s",
                     (request.form.get("marka", "").strip() or None, request.form.get("model", "").strip() or None, request.form.get("durum", "İyi"), urun_id))
         conn.commit()
     flash(f"Ürün (#{urun_id}) güncellendi.", "success")
@@ -914,15 +790,15 @@ def urun_sil(urun_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT stok_durumu FROM Urun WHERE urun_id = ?", (urun_id,))
+        cur.execute("SELECT stok_durumu FROM Urun WHERE urun_id = %s", (urun_id,))
         row = cur.fetchone()
         if not row or row[0] != "Stokta":
             conn.rollback()
             flash("Satılmış veya bulunamayan ürün silinemez!", "error")
             return redirect(url_for("index", tab="stok"))
-        cur.execute("DELETE FROM KasaHareketi WHERE alim_id IN (SELECT alim_id FROM Alim WHERE urun_id = ?)", (urun_id,))
-        cur.execute("DELETE FROM Alim WHERE urun_id = ?", (urun_id,))
-        cur.execute("DELETE FROM Urun WHERE urun_id = ? AND stok_durumu = 'Stokta'", (urun_id,))
+        cur.execute("DELETE FROM KasaHareketi WHERE alim_id IN (SELECT alim_id FROM Alim WHERE urun_id = %s)", (urun_id,))
+        cur.execute("DELETE FROM Alim WHERE urun_id = %s", (urun_id,))
+        cur.execute("DELETE FROM Urun WHERE urun_id = %s AND stok_durumu = 'Stokta'", (urun_id,))
         conn.commit()
         flash(f"Ürün (#{urun_id}) silindi.", "success")
     except Exception as ex:
@@ -940,7 +816,7 @@ def satis_ekle():
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT a.alis_fiyati, u.stok_durumu FROM Urun u JOIN Alim a ON a.urun_id = u.urun_id WHERE u.urun_id = ?", (urun_id,))
+        cur.execute("SELECT a.alis_fiyati, u.stok_durumu FROM Urun u JOIN Alim a ON a.urun_id = u.urun_id WHERE u.urun_id = %s", (urun_id,))
         row = cur.fetchone()
         if not row or row[1] != "Stokta":
             flash("Seçilen ürün stokta değil.", "error")
@@ -951,12 +827,12 @@ def satis_ekle():
                 flash(f"Alış fiyatının ({alis_fiyati:,.2f} ₺) altında satış için Sahip onayı gereklidir (İK8).", "error")
                 return redirect(url_for("index", tab="satis"))
         cur.execute(
-            "INSERT INTO Satis (urun_id, alici_musteri_id, kaydeden_kullanici_id, satis_fiyati, satis_tarihi, odeme_sekli) VALUES (?, ?, ?, ?, date('now'), ?)",
+            "INSERT INTO Satis (urun_id, alici_musteri_id, kaydeden_kullanici_id, satis_fiyati, satis_tarihi, odeme_sekli) VALUES (%s, %s, %s, %s, CAST(GETDATE() AS DATE), %s); SELECT SCOPE_IDENTITY();",
             (urun_id, int(request.form["alici_id"]), session["user_id"], fiyat, request.form["odeme_sekli"])
         )
-        satis_id = cur.lastrowid
-        cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, satis_id) VALUES (date('now'), ?, 'Giriş', ?)", (fiyat, satis_id))
-        cur.execute("UPDATE Urun SET stok_durumu = 'Satıldı' WHERE urun_id = ?", (urun_id,))
+        satis_id = int(cur.fetchone()[0])
+        cur.execute("INSERT INTO KasaHareketi (tarih, tutar, yon, satis_id) VALUES (CAST(GETDATE() AS DATE), %s, 'Giriş', %s)", (fiyat, satis_id))
+        cur.execute("UPDATE Urun SET stok_durumu = 'Satıldı' WHERE urun_id = %s", (urun_id,))
         conn.commit()
         flash("Satış tamamlandı.", "success")
     except Exception as ex:
@@ -972,15 +848,15 @@ def satis_iptal(satis_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT urun_id FROM Satis WHERE satis_id = ?", (satis_id,))
+        cur.execute("SELECT urun_id FROM Satis WHERE satis_id = %s", (satis_id,))
         row = cur.fetchone()
         if not row:
             flash("Satış bulunamadı.", "error")
             return redirect(url_for("index", tab="rapor"))
         urun_id = row[0]
-        cur.execute("DELETE FROM KasaHareketi WHERE satis_id = ?", (satis_id,))
-        cur.execute("DELETE FROM Satis WHERE satis_id = ?", (satis_id,))
-        cur.execute("UPDATE Urun SET stok_durumu = 'Stokta' WHERE urun_id = ?", (urun_id,))
+        cur.execute("DELETE FROM KasaHareketi WHERE satis_id = %s", (satis_id,))
+        cur.execute("DELETE FROM Satis WHERE satis_id = %s", (satis_id,))
+        cur.execute("UPDATE Urun SET stok_durumu = 'Stokta' WHERE urun_id = %s", (urun_id,))
         conn.commit()
         flash(f"Satış (#{satis_id}) iptal edildi ve ürün tekrar stoğa alındı.", "success")
     except Exception as ex:
@@ -1003,7 +879,7 @@ def musteri_ekle():
         return redirect(url_for("index", tab="musteri"))
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("INSERT INTO Musteri (ad_soyad, telefon, adres) VALUES (?, ?, ?)",
+        cur.execute("INSERT INTO Musteri (ad_soyad, telefon, adres) VALUES (%s, %s, %s)",
                     (request.form["ad_soyad"].strip(), tel_sonuc, adr_sonuc))
         conn.commit()
     flash("Yeni müşteri eklendi.", "success")
@@ -1022,7 +898,7 @@ def musteri_guncelle(musteri_id):
         return redirect(url_for("index", tab="musteri"))
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("UPDATE Musteri SET ad_soyad=?, telefon=?, adres=? WHERE musteri_id=?",
+        cur.execute("UPDATE Musteri SET ad_soyad=%s, telefon=%s, adres=%s WHERE musteri_id=%s",
                     (request.form["ad_soyad"].strip(), tel_sonuc, adr_sonuc, musteri_id))
         conn.commit()
     flash("Müşteri güncellendi.", "success")
@@ -1034,7 +910,7 @@ def musteri_sil(musteri_id):
     try:
         with get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("DELETE FROM Musteri WHERE musteri_id = ?", (musteri_id,))
+            cur.execute("DELETE FROM Musteri WHERE musteri_id = %s", (musteri_id,))
             conn.commit()
         flash("Müşteri silindi.", "success")
     except Exception:
@@ -1046,7 +922,7 @@ def musteri_sil(musteri_id):
 def kategori_ekle():
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("INSERT INTO Kategori (kategori_adi) VALUES (?)", (request.form["kategori_adi"].strip(),))
+        cur.execute("INSERT INTO Kategori (kategori_adi) VALUES (%s)", (request.form["kategori_adi"].strip(),))
         conn.commit()
     flash("Kategori eklendi.", "success")
     return redirect(url_for("index", tab="kasa"))
@@ -1060,7 +936,7 @@ def kullanici_rol(uid):
         return redirect(url_for("index", tab="kullanicilar"))
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("UPDATE Kullanici SET rol = ? WHERE kullanici_id = ?", (yeni_rol, uid))
+        cur.execute("UPDATE Kullanici SET rol = %s WHERE kullanici_id = %s", (yeni_rol, uid))
         conn.commit()
     flash("Kullanıcı rolü güncellendi.", "success")
     return redirect(url_for("index", tab="kullanicilar"))
@@ -1075,7 +951,7 @@ def kullanici_sifre(uid):
         return redirect(url_for("index", tab="kullanicilar"))
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("UPDATE Kullanici SET parola_hash = ? WHERE kullanici_id = ?", (hash_pw(yeni_sifre), uid))
+        cur.execute("UPDATE Kullanici SET parola_hash = %s WHERE kullanici_id = %s", (hash_pw(yeni_sifre), uid))
         conn.commit()
     flash("Kullanıcı şifresi sıfırlandı.", "success")
     return redirect(url_for("index", tab="kullanicilar"))
@@ -1089,15 +965,12 @@ def kullanici_sil(uid):
     try:
         with get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("DELETE FROM Kullanici WHERE kullanici_id = ?", (uid,))
+            cur.execute("DELETE FROM Kullanici WHERE kullanici_id = %s", (uid,))
             conn.commit()
         flash("Kullanıcı silindi.", "success")
     except Exception:
         flash("Bu kullanıcıya bağlı işlem kayıtları olduğu için silinemez.", "error")
     return redirect(url_for("index", tab="kullanicilar"))
-
-# Uygulama Gunicorn / Render üzerinde import edildiğinde de DB'yi hazırla
-init_db()
 
 if __name__ == "__main__":
     app.run(debug=False, host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
